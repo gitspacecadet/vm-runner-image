@@ -10,6 +10,8 @@
 ##       BC_COUNTRY (default: us)
 ##       BC_TYPE (default: Sandbox)
 ##       BC_SELECT (default: Latest)
+##       BC_ARTIFACT_URL (default: empty; when set, bakes exactly this artifact
+##         and skips the BC_SELECT lookup; validated by Resolve-BcArtifactUrlInput)
 ##       BC_CACHE_DIR (default: C:\bcartifacts.cache)
 ##   - Writes a metadata file to C:\bcartifacts.cache\bc-cache-metadata.json
 ##
@@ -78,7 +80,17 @@ New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
 Write-Host "[BC CACHE] Using cache directory: $cacheDir"
 
 Invoke-Section -Name 'Resolve artifact URL' -Action {
-	$script:artifactUrl = Get-BCArtifactUrl -type $type -country $country -select $select
+	# Explicit input (BC_ARTIFACT_URL, packer var bc_artifact_url) wins over the
+	# build-time lookup, so the caller decides exactly what gets baked.
+	$explicitUrl = Resolve-BcArtifactUrlInput -Url $env:BC_ARTIFACT_URL -Type $type -Country $country
+	if ($explicitUrl) {
+		$script:artifactUrl = $explicitUrl
+		$script:artifactSource = 'explicit'
+		Write-Host "[BC CACHE] Explicit artifact from BC_ARTIFACT_URL; Get-BCArtifactUrl lookup skipped"
+	} else {
+		$script:artifactUrl = Get-BCArtifactUrl -type $type -country $country -select $select
+		$script:artifactSource = "select:$select"
+	}
 	if (-not $script:artifactUrl) { throw 'Artifact URL resolution returned empty result' }
 	Write-Host "[BC CACHE] Artifact URL: $script:artifactUrl"
 }
@@ -122,6 +134,7 @@ Invoke-Section -Name 'Write metadata' -Action {
 		country = $country
 		type = $type
 		select = $select
+		artifactSource = $script:artifactSource
 		cacheDir = $cacheDir
 		dockerImage = $script:fullImageName
 	}

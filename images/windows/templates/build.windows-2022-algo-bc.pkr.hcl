@@ -1,7 +1,8 @@
 ################################################################################
 # AL-Go runner image, L13 THIN layer (per-BC build)
 #
-# Boots a base-layer version of the deploy's own gallery definition
+# Boots a base-layer version of the deploy's own gallery definition, or of
+# var.source_gallery_image_name when set (V5: separate base definition)
 # (var.source_gallery_image_version, built by build "windows-2022-algo" with
 # bc_cache_skip=true: OS + Windows Update + every tool + the BC generic docker
 # image) and only adds the per-BC part: Create-BcImage (my: bake), smoke, tests,
@@ -27,7 +28,7 @@ build {
       "New-Item -Path ${var.temp_dir} -ItemType Directory -Force",
       "Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, MaxClockSpeed | Format-List | Out-String | Write-Host",
       "Write-Host ('Base OS build: ' + (Get-CimInstance Win32_OperatingSystem).Version + '.' + (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').UBR)",
-      "Write-Host 'L13 thin build on base layer ${var.gallery_image_name}/${var.source_gallery_image_version}'",
+      "Write-Host 'L13 thin build on base layer ${local.source_gallery_definition}/${var.source_gallery_image_version}'",
       "if ('${var.source_gallery_image_version}' -eq '') { throw 'L13 thin build needs source_gallery_image_version (base layer version)' }",
       "if (-not (Test-Path '${var.image_folder}\\toolset.json')) { throw 'Base layer has no ${var.image_folder}\\toolset.json: not an ALGo base image' }"
     ]
@@ -152,6 +153,7 @@ build {
       "BC_COUNTRY=${var.bc_country}",
       "BC_TYPE=${var.bc_type}",
       "BC_SELECT=${var.bc_select}",
+      "BC_ARTIFACT_URL=${var.bc_artifact_url}",
       "BC_CACHE_SKIP=${var.bc_cache_skip}"
     ]
     scripts = [

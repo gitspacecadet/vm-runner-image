@@ -43,9 +43,25 @@ Describe 'L13 source switch' {
 
     It 'adds shared_image_gallery only when a gallery version is set, from the deploy gallery vars' {
         $source | Should -Match '(?s)dynamic "shared_image_gallery" \{\s*for_each = var\.source_gallery_image_version == "" \? \[\] : \[var\.source_gallery_image_version\]'
-        foreach ($pair in @('subscription\s*=\s*var\.subscription_id', 'resource_group\s*=\s*var\.gallery_resource_group_name', 'gallery_name\s*=\s*var\.gallery_name', 'image_name\s*=\s*var\.gallery_image_name', 'image_version\s*=\s*shared_image_gallery\.value')) {
+        foreach ($pair in @('subscription\s*=\s*var\.subscription_id', 'resource_group\s*=\s*var\.gallery_resource_group_name', 'gallery_name\s*=\s*var\.gallery_name', 'image_name\s*=\s*local\.source_gallery_definition', 'image_version\s*=\s*shared_image_gallery\.value')) {
             $source | Should -Match $pair
         }
+    }
+}
+
+Describe 'V5 separate base definition' {
+    It 'declares source_gallery_image_name with an empty default' {
+        $v = Get-Content -LiteralPath $varPath -Raw
+        $v | Should -Match '(?s)variable "source_gallery_image_name" \{\s*type\s*=\s*string\s*default\s*=\s*""'
+    }
+
+    It 'falls back to gallery_image_name when source_gallery_image_name is empty' {
+        $full = Get-Content -LiteralPath $fullPath -Raw
+        $full | Should -Match '(?m)^\s*source_gallery_definition\s*=\s*var\.source_gallery_image_name == "" \? var\.gallery_image_name : var\.source_gallery_image_name\s*$'
+    }
+
+    It 'logs the definition it boots from' {
+        $thin | Should -Match "L13 thin build on base layer \$\{local\.source_gallery_definition\}/\$\{var\.source_gallery_image_version\}"
     }
 }
 

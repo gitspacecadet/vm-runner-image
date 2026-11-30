@@ -12,6 +12,8 @@
 ##       BC_SELECT (default: Latest)
 ##       BC_ARTIFACT_URL (default: empty; when set, bakes exactly this artifact
 ##         and skips the BC_SELECT lookup; validated by Resolve-BcArtifactUrlInput)
+##       BC_INCLUDE_TEST_TOOLKIT (default: true; bakes Test Runner/Framework/
+##         Libraries into my: via New-BcImage -includeTestToolkit)
 ##       BC_CACHE_DIR (default: C:\bcartifacts.cache)
 ##   - Writes a metadata file to C:\bcartifacts.cache\bc-cache-metadata.json
 ##
@@ -74,6 +76,9 @@ Invoke-Section -Name 'Verify generic BC image' -Action {
 $country = if ($env:BC_COUNTRY) { $env:BC_COUNTRY } else { 'us' }
 $type    = if ($env:BC_TYPE) { $env:BC_TYPE } else { 'Sandbox' }
 $select  = if ($env:BC_SELECT) { $env:BC_SELECT } else { 'Latest' }
+# Test toolkit bake (2026-11-30): default on. AL-Go's Import-TestToolkitToBcContainer
+# skips apps that are already installed, which saves 84-93 s per job with tests.
+$includeTestToolkit = -not ($env:BC_INCLUDE_TEST_TOOLKIT -and $env:BC_INCLUDE_TEST_TOOLKIT.ToString().ToLower() -in @('0','false','no','n'))
 $cacheDir = if ($env:BC_CACHE_DIR) { $env:BC_CACHE_DIR } else { 'C:\bcartifacts.cache' }
 
 New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
@@ -117,7 +122,9 @@ Invoke-Section -Name 'Build BC Docker Image' -Action {
 		imageName = $script:fullImageName
 		isolation = 'process'
 		multitenant = $true
+		includeTestToolkit = $includeTestToolkit
 	}
+	Write-Host "[BC CACHE] Test toolkit baked into image: $includeTestToolkit"
 
 	New-BcImage @buildParams
 
@@ -134,6 +141,7 @@ Invoke-Section -Name 'Write metadata' -Action {
 		country = $country
 		type = $type
 		select = $select
+		includeTestToolkit = $includeTestToolkit
 		artifactSource = $script:artifactSource
 		cacheDir = $cacheDir
 		dockerImage = $script:fullImageName

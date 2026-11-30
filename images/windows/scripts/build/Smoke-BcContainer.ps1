@@ -140,6 +140,19 @@ try {
 		throw "[BC SMOKE] Get-BcContainerArtifactUrl returned empty -- container metadata not accessible"
 	}
 	Write-Host "[BC SMOKE] Container artifact URL: $containerInfo"
+
+	# Test toolkit bake (2026-11-30): when Create-BcImage baked the toolkit, the
+	# apps AL-Go's Import-TestToolkit looks for must already be installed in the
+	# image's default tenant; otherwise every job pays the 84-93 s import again.
+	if ($metadata.PSObject.Properties['includeTestToolkit'] -and $metadata.includeTestToolkit) {
+		$installed = @(Get-BcContainerAppInfo -containerName $containerName -tenant default -tenantSpecificProperties | Where-Object { $_.IsInstalled } | ForEach-Object { $_.Name })
+		foreach ($app in @('Test Runner', 'Any', 'Library Assert')) {
+			if ($installed -notcontains $app) {
+				throw "[BC SMOKE] Test toolkit app '$app' is not installed in $imageName (installed: $($installed.Count) apps)"
+			}
+		}
+		Write-Host "[BC SMOKE] Test toolkit baked: Test Runner, Any, Library Assert installed ($($installed.Count) installed apps)"
+	}
 	Write-Host "[BC SMOKE] Container is healthy. Smoke-test passed." -ForegroundColor Green
 }
 finally {

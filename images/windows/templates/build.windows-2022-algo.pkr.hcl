@@ -280,6 +280,7 @@ build {
       "BC_TYPE=${var.bc_type}",
       "BC_SELECT=${var.bc_select}",
       "BC_ARTIFACT_URL=${var.bc_artifact_url}",
+      "BC_INCLUDE_TEST_TOOLKIT=${var.bc_include_test_toolkit}",
       "BC_CACHE_SKIP=${var.bc_cache_skip}"
     ]
     scripts = [

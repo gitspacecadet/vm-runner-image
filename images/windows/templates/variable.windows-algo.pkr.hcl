@@ -39,6 +39,12 @@ variable "bc_artifact_url" {
   description = "Explicit BC artifact URL to bake (e.g. https://bcartifacts-exdbf9fwegejdqak.b02.azurefd.net/sandbox/29.1.57326.59168/us). Empty = resolve bc_type/bc_country/bc_select at build time."
 }
 
+variable "bc_include_test_toolkit" {
+  type        = string
+  default     = "true"
+  description = "Bake the BC test toolkit (Test Runner, Test Framework, Test Libraries) into the my: image (New-BcImage -includeTestToolkit), so AL-Go's per-job Import-TestToolkit skips the installed apps. 'false' = image without the toolkit."
+}
+
 variable "bc_cache_skip" {
   type        = string
   default     = "false"

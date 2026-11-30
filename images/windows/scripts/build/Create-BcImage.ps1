@@ -13,7 +13,8 @@
 ##       BC_ARTIFACT_URL (default: empty; when set, bakes exactly this artifact
 ##         and skips the BC_SELECT lookup; validated by Resolve-BcArtifactUrlInput)
 ##       BC_INCLUDE_TEST_TOOLKIT (default: true; bakes Test Runner/Framework/
-##         Libraries into my: via New-BcImage -includeTestToolkit)
+##         Libraries into my: via New-BcImage -includeTestToolkit
+##         -includeTestLibrariesOnly; not the full Microsoft test suite)
 ##       BC_CACHE_DIR (default: C:\bcartifacts.cache)
 ##   - Writes a metadata file to C:\bcartifacts.cache\bc-cache-metadata.json
 ##
@@ -123,8 +124,12 @@ Invoke-Section -Name 'Build BC Docker Image' -Action {
 		isolation = 'process'
 		multitenant = $true
 		includeTestToolkit = $includeTestToolkit
+		# Test Runner + Framework + Libraries only: what AL-Go installs (installTestRunner/
+		# Framework/Libraries -> includeTestLibrariesOnly). Without it start.ps1 publishes the
+		# whole Microsoft Tests-* suite (161 apps; Build BC Docker Image 36.0 min vs 14-21 before, verify build 46516282098).
+		includeTestLibrariesOnly = $includeTestToolkit
 	}
-	Write-Host "[BC CACHE] Test toolkit baked into image: $includeTestToolkit"
+	Write-Host "[BC CACHE] Test toolkit baked into image: $includeTestToolkit (scope: $(if ($includeTestToolkit) { 'libraries' } else { 'none' }))"
 
 	New-BcImage @buildParams
 
@@ -142,6 +147,7 @@ Invoke-Section -Name 'Write metadata' -Action {
 		type = $type
 		select = $select
 		includeTestToolkit = $includeTestToolkit
+		testToolkitScope = $(if ($includeTestToolkit) { 'libraries' } else { 'none' })
 		artifactSource = $script:artifactSource
 		cacheDir = $cacheDir
 		dockerImage = $script:fullImageName

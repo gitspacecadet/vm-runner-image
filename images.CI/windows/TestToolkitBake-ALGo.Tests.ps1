@@ -58,6 +58,14 @@ Describe 'Test toolkit bake wiring' {
         $create | Should -Match '(?s)\$metadata = \[ordered\]@\{[^}]*includeTestToolkit = \$includeTestToolkit'
     }
 
+    It 'bakes only Test Runner + Framework + Libraries (includeTestLibrariesOnly), not the full Microsoft test suite' {
+        # Without it, start.ps1 -includeTestToolkit publishes every Microsoft Tests-* app (161 apps,
+        # Build BC Docker Image 36.0 min in verify build 46516282098). AL-Go asks for
+        # installTestRunner/Framework/Libraries = includeTestLibrariesOnly (Run-AlPipeline.ps1:1782).
+        $create | Should -Match '(?s)\$buildParams = @\{[^}]*includeTestLibrariesOnly = \$includeTestToolkit[^}]*\}'
+        $create | Should -Match '(?s)\$metadata = \[ordered\]@\{[^}]*testToolkitScope = '
+    }
+
     It 'keeps the AL-Go image name (no toolkit suffix): my:<type>-<version>-<country>-mt' {
         $create | Should -Match '\$imageTag = "\$type-\$versionTag-\$country-mt"'
         $create | Should -Match '\$imageName = "my"'

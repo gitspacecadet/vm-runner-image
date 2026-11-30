@@ -62,6 +62,13 @@ Describe "Business Central Cache" {
             $myImages = $images | Where-Object { $_ -eq "my" }
             $myImages | Should -Not -BeNullOrEmpty
         }
+
+        It "No stale (untagged) generic BC image is left" -Skip:$bcCacheSkip {
+            # O1: an untagged mcr.microsoft.com/businesscentral image costs the
+            # first AL-Go job on every fresh VM ~3.5 min in Flush-ContainerHelperCache.
+            $tags = @(docker images mcr.microsoft.com/businesscentral --format "{{.Tag}}")
+            $tags | Should -Not -Contain '<none>'
+        }
     }
 
     Context "BcContainerHelper Module" -Skip:$bcCacheSkip {

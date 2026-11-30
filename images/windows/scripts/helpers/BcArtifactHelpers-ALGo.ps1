@@ -11,8 +11,8 @@ function Resolve-BcArtifactUrlInput {
     .SYNOPSIS
         Returns the normalized explicit BC artifact URL, or $null when none is given.
     .DESCRIPTION
-        Accepts only https://bcartifacts*.<azurefd.net|azureedge.net|blob.core.windows.net>/<type>/<a.b.c.d>/<country>
-        with no query string, where <type> and <country> match the build's
+        Accepts only https://<allowed host>/<type>/<a.b.c.d>/<country> with no
+        query, fragment, user info or port, on an exact host allowlist, where <type> and <country> match the build's
         BC_TYPE and BC_COUNTRY (case-insensitive). Anything else throws, so a
         wrong input fails the build instead of baking an unexpected artifact.
     #>
@@ -26,10 +26,22 @@ function Resolve-BcArtifactUrlInput {
     if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
 
     $normalized = $Url.Trim().TrimEnd('/')
-    $pattern = '^https://bcartifacts[a-z0-9-]*(\.[a-z0-9-]+)*\.(azurefd\.net|azureedge\.net|blob\.core\.windows\.net)/(?<type>[A-Za-z]+)/(?<version>\d+\.\d+\.\d+\.\d+)/(?<country>[A-Za-z0-9]+)$'
-    $match = [regex]::Match($normalized, $pattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    # Exact host allowlist: a prefix match would accept any storage account or
+    # CDN endpoint someone else names "bcartifacts...".
+    $allowedHosts = @(
+        'bcartifacts-exdbf9fwegejdqak.b02.azurefd.net'
+        'bcartifacts.blob.core.windows.net'
+        'bcartifacts.azureedge.net'
+    )
+    $uri = $null
+    if (-not [Uri]::TryCreate($normalized, [UriKind]::Absolute, [ref] $uri) -or $uri.Scheme -ne 'https' -or
+        $uri.Query -or $uri.Fragment -or $uri.UserInfo -or -not $uri.IsDefaultPort -or
+        ($allowedHosts -notcontains $uri.Host.ToLowerInvariant())) {
+        throw "BC_ARTIFACT_URL '$Url' is not an https URL on an allowed BC artifacts host ($($allowedHosts -join ', '))"
+    }
+    $match = [regex]::Match($uri.AbsolutePath, '^/(?<type>[A-Za-z]+)/(?<version>\d+\.\d+\.\d+\.\d+)/(?<country>[A-Za-z0-9]+)$')
     if (-not $match.Success) {
-        throw "BC_ARTIFACT_URL '$Url' is not a bcartifacts URL of the form https://bcartifacts.../<type>/<a.b.c.d>/<country>"
+        throw "BC_ARTIFACT_URL '$Url' path is not /<type>/<a.b.c.d>/<country>"
     }
     if ($match.Groups['type'].Value -ne $Type) {
         throw "BC_ARTIFACT_URL type '$($match.Groups['type'].Value)' does not match BC_TYPE '$Type'"

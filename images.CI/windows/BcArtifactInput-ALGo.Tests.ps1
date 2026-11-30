@@ -43,6 +43,11 @@ Describe 'Resolve-BcArtifactUrlInput' {
         @{ Case = 'http';               Url = 'http://bcartifacts-exdbf9fwegejdqak.b02.azurefd.net/sandbox/29.1.57326.59168/us' }
         @{ Case = 'a foreign host';     Url = 'https://evil.example.net/sandbox/29.1.57326.59168/us' }
         @{ Case = 'a lookalike host';   Url = 'https://bcartifacts.azurefd.net.evil.example/sandbox/29.1.57326.59168/us' }
+        @{ Case = 'a prefix-named storage account'; Url = 'https://bcartifactsevil.blob.core.windows.net/sandbox/29.1.57326.59168/us' }
+        @{ Case = 'a prefix-named front door';      Url = 'https://bcartifacts-attacker.b02.azurefd.net/sandbox/29.1.57326.59168/us' }
+        @{ Case = 'a user-info trick';  Url = 'https://bcartifacts.blob.core.windows.net@evil.example/sandbox/29.1.57326.59168/us' }
+        @{ Case = 'an explicit port';   Url = 'https://bcartifacts.blob.core.windows.net:8443/sandbox/29.1.57326.59168/us' }
+        @{ Case = 'a fragment';         Url = "$good#x" }
         @{ Case = 'a query string';     Url = "$good`?sv=2020" }
         @{ Case = 'a short version';    Url = 'https://bcartifacts-exdbf9fwegejdqak.b02.azurefd.net/sandbox/29.1/us' }
         @{ Case = 'a missing country';  Url = 'https://bcartifacts-exdbf9fwegejdqak.b02.azurefd.net/sandbox/29.1.57326.59168' }

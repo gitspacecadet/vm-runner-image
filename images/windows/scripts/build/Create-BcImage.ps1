@@ -143,4 +143,25 @@ Invoke-Section -Name 'Write metadata' -Action {
 	Write-Host "[BC CACHE] Metadata written: $metadataPath"
 }
 
+# O1 (2026-11-30): New-BcImage pulls the latest generic tag. When Microsoft
+# refreshed it after the base layer was built, the old generic stays in the
+# image as mcr.microsoft.com/businesscentral:<none> (it keeps a digest
+# reference, so it is not "dangling" and docker image prune skips it). AL-Go's
+# Flush-ContainerHelperCache then deletes it on the first job of every fresh
+# VM: 186-214 s measured on image 1.20261130.1514. Remove it here instead.
+Invoke-Section -Name 'Remove stale generic images' -Action {
+	$genericRepo = ($genericImageName -split ':')[0]
+	$stale = @(docker images $genericRepo --format '{{.ID}} {{.Tag}}' | Where-Object { ($_ -split ' ')[1] -eq '<none>' } | ForEach-Object { ($_ -split ' ')[0] } | Select-Object -Unique)
+	if ($stale.Count -eq 0) {
+		Write-Host "[BC CACHE] No stale generic images in $genericRepo"
+	}
+	foreach ($id in $stale) {
+		Write-Host "[BC CACHE] Removing stale generic image $genericRepo@$id"
+		docker rmi $id
+		if ($LASTEXITCODE -ne 0) { Write-Warning "[BC CACHE] docker rmi $id failed (exit $LASTEXITCODE); BcCache.Tests will report it" }
+	}
+	docker image prune --force | Out-Host
+	docker images $genericRepo | Out-Host
+}
+
 Write-Host "[BC CACHE] Completed Business Central cache priming" -ForegroundColor Green

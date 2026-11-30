@@ -18,6 +18,8 @@ source "azure-arm" "image" {
   # the VM boots that version of the deploy's own gallery definition (the
   # monthly base layer) instead of the marketplace image. azure-arm accepts one
   # source kind only, so the marketplace fields are emptied in that case.
+  # V5 (2026-11-30): the definition is local.source_gallery_definition
+  # (source_gallery_image_name, default gallery_image_name).
   image_publisher                        = var.source_gallery_image_version == "" ? split(":", local.source_image_marketplace_sku)[0] : ""
   image_offer                            = var.source_gallery_image_version == "" ? split(":", local.source_image_marketplace_sku)[1] : ""
   image_sku                              = var.source_gallery_image_version == "" ? split(":", local.source_image_marketplace_sku)[2] : ""
@@ -54,7 +56,7 @@ source "azure-arm" "image" {
       subscription   = var.subscription_id
       resource_group = var.gallery_resource_group_name
       gallery_name   = var.gallery_name
-      image_name     = var.gallery_image_name
+      image_name     = local.source_gallery_definition
       image_version  = shared_image_gallery.value
     }
   }

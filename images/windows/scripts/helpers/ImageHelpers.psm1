@@ -9,6 +9,11 @@ Export-ModuleMember -Function @(
     'Get-AndroidInstalledPackages'
 )
 
+. $PSScriptRoot\BcArtifactHelpers-ALGo.ps1
+Export-ModuleMember -Function @(
+    'Resolve-BcArtifactUrlInput'
+)
+
 . $PSScriptRoot\ChocoHelpers.ps1
 Export-ModuleMember -Function @(
     'Install-ChocoPackage'

@@ -23,6 +23,8 @@ variable "algo_payload_temp_dir" {
 
 locals {
   algo_payload_archive = "${var.algo_payload_temp_dir}/algo-image-payload-${uuidv4()}.tar"
+  # V5: the gallery definition a thin build boots its base layer from.
+  source_gallery_definition = var.source_gallery_image_name == "" ? var.gallery_image_name : var.source_gallery_image_name
 }
 
 build {
@@ -277,6 +279,7 @@ build {
       "BC_COUNTRY=${var.bc_country}",
       "BC_TYPE=${var.bc_type}",
       "BC_SELECT=${var.bc_select}",
+      "BC_ARTIFACT_URL=${var.bc_artifact_url}",
       "BC_CACHE_SKIP=${var.bc_cache_skip}"
     ]
     scripts = [

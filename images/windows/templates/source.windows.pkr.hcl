@@ -44,7 +44,9 @@ source "azure-arm" "image" {
 
   # Gallery publish removed from Packer (2026-06-14): the runtime UAMI that authenticates
   # this build has only Contributor scoped to AZURE_BUILD_RESOURCE_GROUP, NOT gallery write.
-  # A separate publish-to-gallery job in BuildALGoRunnerImage.yaml runs on OIDC as the
+  # A separate publish-to-gallery job (gh-vmss-img-runners build-runner-image.yml, called by
+  # the deploy repo's BuildImage* workflows; the classic BuildALGoRunnerImage.yaml lane in this
+  # repo was retired and removed 2026-12-01) runs on OIDC as the
   # image-builder UAMI (sub Contributor) and calls `az sig image-version create` against
   # the captured managed image. This keeps gallery write off the high-blast-radius runtime
   # identity (assumable by every CI job on the pool via IMDS).

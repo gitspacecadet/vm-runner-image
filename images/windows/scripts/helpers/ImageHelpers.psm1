@@ -12,6 +12,8 @@ Export-ModuleMember -Function @(
 . $PSScriptRoot\BcArtifactHelpers-ALGo.ps1
 Export-ModuleMember -Function @(
     'Resolve-BcArtifactUrlInput'
+    'Get-PinnedGenericImageName'
+    'Set-BcContainerHelperConfigValue'
 )
 
 . $PSScriptRoot\ChocoHelpers.ps1

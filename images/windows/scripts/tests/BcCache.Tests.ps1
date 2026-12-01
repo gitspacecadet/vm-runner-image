@@ -79,5 +79,18 @@ Describe "Business Central Cache" {
         It "BcContainerHelper module can be imported" {
             { Import-Module BcContainerHelper -Force -ErrorAction Stop } | Should -Not -Throw
         }
+
+        It "BcContainerHelper resolves the pinned generic image" {
+            # Generic pin (2026-12-01): when Create-BcImage pinned the generic, a fresh
+            # session (as AL-Go's) must resolve the same immutable name the my: image
+            # was built on, or New-BcImage rebuilds my: after a generic republish.
+            $metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json
+            if (-not $metadata.genericPinned) {
+                Set-ItResult -Skipped -Because "Create-BcImage could not pin the generic ($($metadata.genericImage))"
+                return
+            }
+            $resolved = powershell -NoProfile -Command "Import-Module BcContainerHelper; Get-BestGenericImageName"
+            ($resolved | Select-Object -Last 1) | Should -Be $metadata.genericImage
+        }
     }
 }

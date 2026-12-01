@@ -19,7 +19,8 @@
 ##   - Writes a metadata file to C:\bcartifacts.cache\bc-cache-metadata.json
 ##
 ##  What it does:
-##   1. Pulls the generic BC Docker image
+##   1. Pulls the generic BC Docker image and pins it to its immutable
+##      <osversion>-<tag> name (also written to the BcContainerHelper config)
 ##   2. Downloads BC artifacts and platform files to cache
 ##   3. Pre-builds a multitenant Docker image from the artifacts
 ##   4. Saves metadata for verification
@@ -73,6 +74,40 @@ Invoke-Section -Name 'Verify generic BC image' -Action {
 		if ($LASTEXITCODE -ne 0) { throw "Failed to pull generic BC image $genericImageName (exit $LASTEXITCODE)" }
 	}
 }
+
+# Generic pin (2026-12-01). Get-BestGenericImageName returns a floating tag
+# (ltsc2022) that Microsoft republishes every 1-3 weeks. New-BcImage rebuilds
+# my: when the generic's 'tag' label differs from the one my: was built on, so
+# after a republish every CI/CD job on a fresh VM rebuilt my: (tf e2e on pin
+# 0045: baked 1.0.2.139, floating 1.0.2.140). Bake on the immutable
+# <osversion>-<tag> name of the generic we hold, and write that name into the
+# machine BcContainerHelper config (after the build) so AL-Go resolves the
+# same base on the runner. If the pin fails, bake on the floating tag as before.
+$floatingGenericImageName = $genericImageName
+$bchConfigPath = 'C:\ProgramData\BcContainerHelper\BcContainerHelper.config.json'
+Invoke-Section -Name 'Pin generic BC image' -Action {
+	$labelsJson = docker inspect --format '{{json .Config.Labels}}' $floatingGenericImageName
+	if ($LASTEXITCODE -ne 0) { throw "docker inspect $floatingGenericImageName failed (exit $LASTEXITCODE)" }
+	$labels = ($labelsJson | Out-String) | ConvertFrom-Json
+	$pinned = Get-PinnedGenericImageName -ImageName $floatingGenericImageName -Labels $labels
+	if (-not $pinned) {
+		Write-Warning "[BC CACHE] $floatingGenericImageName has no osversion/tag labels; baking on the floating tag (CI/CD may rebuild my: after a generic republish)"
+		return
+	}
+	Write-Host "[BC CACHE] Pinning generic: $floatingGenericImageName -> $pinned"
+	docker pull $pinned
+	if ($LASTEXITCODE -ne 0) {
+		Write-Warning "[BC CACHE] docker pull $pinned failed (exit $LASTEXITCODE); baking on the floating tag $floatingGenericImageName (CI/CD may rebuild my: after a generic republish)"
+		return
+	}
+	$floatingId = docker image inspect --format '{{.Id}}' $floatingGenericImageName
+	$pinnedId = docker image inspect --format '{{.Id}}' $pinned
+	if ($floatingId -ne $pinnedId) {
+		Write-Warning "[BC CACHE] $pinned ($pinnedId) is not the same image as $floatingGenericImageName ($floatingId); baking on the pinned name"
+	}
+	$script:genericImageName = $pinned
+}
+Write-Host "[BC CACHE] Generic image for the bake: $genericImageName"
 
 $country = if ($env:BC_COUNTRY) { $env:BC_COUNTRY } else { 'us' }
 $type    = if ($env:BC_TYPE) { $env:BC_TYPE } else { 'Sandbox' }
@@ -137,11 +172,25 @@ Invoke-Section -Name 'Build BC Docker Image' -Action {
 	docker images $script:fullImageName
 }
 
+# After the build, so a failed bake leaves the config untouched. BcContainerHelper
+# loads this file first on every import; a repo's AL-Go settings file is applied
+# after it and wins only if it sets genericImageName itself.
+Invoke-Section -Name 'Pin generic in BcContainerHelper config' -Action {
+	if ($genericImageName -eq $floatingGenericImageName) {
+		Write-Host "[BC CACHE] Generic not pinned; $bchConfigPath left unchanged"
+		return
+	}
+	Set-BcContainerHelperConfigValue -Path $bchConfigPath -Name 'genericImageName' -Value $genericImageName
+	Write-Host "[BC CACHE] genericImageName = $genericImageName in $bchConfigPath"
+}
+
 Invoke-Section -Name 'Write metadata' -Action {
 	$metadata = [ordered]@{
 		timestampUtc = (Get-Date).ToUniversalTime().ToString('o')
 		hostOsVersion = $hostOsVersion
 		genericImage = $genericImageName
+		genericImageFloating = $floatingGenericImageName
+		genericPinned = ($genericImageName -ne $floatingGenericImageName)
 		artifactUrl = $script:artifactUrl
 		country = $country
 		type = $type

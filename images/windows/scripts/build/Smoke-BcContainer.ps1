@@ -88,8 +88,17 @@ try {
 		doNotExportObjectsToText = $true
 	}
 
+	# Reuse guard (2026-12-01): New-BcContainer runs the same reuse check AL-Go
+	# does (New-BcImage compares my: with the generic BcContainerHelper resolves
+	# now). If it rebuilt my:, CI/CD would rebuild it too and the bake is wasted.
+	$imageIdBefore = docker image inspect --format '{{.Id}}' $imageName
 	$cleanupRequired = $true
 	New-BcContainer @newContainerParams
+	$imageIdAfter = docker image inspect --format '{{.Id}}' $imageName
+	if ($imageIdAfter -ne $imageIdBefore) {
+		throw "[BC SMOKE] New-BcContainer rebuilt $imageName ($imageIdBefore -> $imageIdAfter): the baked image is not reused. Check the 'Image ... should be' line above and genericImageName in C:\ProgramData\BcContainerHelper\BcContainerHelper.config.json"
+	}
+	Write-Host "[BC SMOKE] Baked image reused: $imageName ($imageIdAfter)"
 
 	$createElapsed = (Get-Date) - $createStart
 	Write-Host "[BC SMOKE] Container created in $([Math]::Round($createElapsed.TotalSeconds,1))s"

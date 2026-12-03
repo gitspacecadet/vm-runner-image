@@ -10,6 +10,9 @@
 ##         Fix: bake on the immutable <osversion>-<tag> name and write it as
 ##         genericImageName into the machine BcContainerHelper config, which
 ##         BcContainerHelper loads first in every session (AL-Go included).
+##         A' (2026-12-03): the thin build always pulls the current floating
+##         generic (it used to re-bake whatever the base held) and logs the
+##         host/container OS revision pair (Get-OsVersionPair).
 ##  Run:   Invoke-Pester images.CI/windows
 ################################################################################
 
@@ -100,8 +103,8 @@ Describe 'Create-BcImage generic pin wiring' {
         $module | Should -Match "'Set-BcContainerHelperConfigValue'"
     }
 
-    It 'pins after the floating generic is verified and before the my: build' {
-        $verify = $create.IndexOf("Invoke-Section -Name 'Verify generic BC image'")
+    It 'pins after the floating generic is refreshed and before the my: build' {
+        $verify = $create.IndexOf("Invoke-Section -Name 'Refresh generic BC image'")
         $pin    = $create.IndexOf("Invoke-Section -Name 'Pin generic BC image'")
         $build  = $create.IndexOf("Invoke-Section -Name 'Build BC Docker Image'")
         $verify | Should -BeGreaterThan 0
@@ -137,6 +140,90 @@ Describe 'Create-BcImage generic pin wiring' {
         $create | Should -Match 'genericImage = \$genericImageName'
         $create | Should -Match 'genericImageFloating = \$floatingGenericImageName'
         $create | Should -Match 'genericPinned = '
+    }
+}
+
+Describe "Get-OsVersionPair (A', 2026-12-03)" {
+    It 'classifies <Relation> for host <HostV> / container <ContainerV>' -ForEach @(
+        @{ HostV = '10.0.20348.5873'; ContainerV = '10.0.20348.5873'; Relation = 'same' }
+        @{ HostV = '10.0.20348.5873'; ContainerV = '10.0.20348.5990'; Relation = 'container-newer' }
+        @{ HostV = '10.0.20348.5873'; ContainerV = '10.0.20348.5773'; Relation = 'container-older' }
+        @{ HostV = '10.0.20348.5873'; ContainerV = '10.0.26100.2894'; Relation = 'build-mismatch' }
+        @{ HostV = '10.0.20348';      ContainerV = '10.0.20348.5870'; Relation = 'unknown' }
+        @{ HostV = '10.0.20348.5873'; ContainerV = '';                Relation = 'unknown' }
+    ) {
+        $pair = Get-OsVersionPair -HostVersion $HostV -ContainerVersion $ContainerV
+        $pair.Relation | Should -Be $Relation
+    }
+
+    It 'compares revisions numerically, not as text (5990 > 999)' {
+        (Get-OsVersionPair -HostVersion '10.0.20348.999' -ContainerVersion '10.0.20348.5990').Relation | Should -Be 'container-newer'
+    }
+
+    It 'builds the marker line used by the log and the pin BOM' {
+        (Get-OsVersionPair -HostVersion '10.0.20348.5873' -ContainerVersion '10.0.20348.5870').Line |
+            Should -Be 'host=10.0.20348.5873 container=10.0.20348.5870 (container-older)'
+        (Get-OsVersionPair -HostVersion $null -ContainerVersion $null).Line |
+            Should -Be 'host=unknown container=unknown (unknown)'
+    }
+
+    It 'works under Set-StrictMode -Version Latest' {
+        { Set-StrictMode -Version Latest; Get-OsVersionPair -HostVersion '10.0.20348.1' -ContainerVersion '10.0.20348.2' } | Should -Not -Throw
+    }
+}
+
+Describe "Create-BcImage always pulls the current generic (A', 2026-12-03)" {
+    BeforeAll {
+        $refresh = [regex]::Match($create, "(?s)Invoke-Section -Name 'Refresh generic BC image' -Action \{(.*?)\r?\n\}").Groups[1].Value
+    }
+
+    It 'has no skip-if-present branch any more' {
+        $create | Should -Not -Match "Invoke-Section -Name 'Verify generic BC image'"
+        $create | Should -Not -Match 'pulled via toolset'
+    }
+
+    It 'pulls the floating generic unconditionally, before any branch' {
+        $refresh | Should -Not -BeNullOrEmpty
+        $pull = $refresh.IndexOf('docker pull $genericImageName')
+        $firstIf = $refresh.IndexOf('if (')
+        $pull | Should -BeGreaterThan 0
+        $pull | Should -BeLessThan $firstIf
+    }
+
+    It 'times the pull and logs it' {
+        $refresh | Should -Match 'Stopwatch'
+        $refresh | Should -Match 'Generic pull took'
+    }
+
+    It "falls back to the base's copy with a warning, and fails only with no copy" {
+        $refresh | Should -Match '(?s)elseif \(\$existingImage\) \{\s*Write-Warning'
+        $refresh | Should -Match '(?s)else \{\s*throw "Failed to pull generic BC image'
+    }
+
+    It 'logs the host/container OS pair after the pin and before the my: build' {
+        $pin   = $create.IndexOf("Invoke-Section -Name 'Pin generic BC image'")
+        $pair  = $create.IndexOf('Get-OsVersionPair -HostVersion $hostOsFull -ContainerVersion $containerOsVersion')
+        $build = $create.IndexOf("Invoke-Section -Name 'Build BC Docker Image'")
+        $pair  | Should -BeGreaterThan $pin
+        $build | Should -BeGreaterThan $pair
+        $create | Should -Match ([regex]::Escape('Write-Host "[BC CACHE] OS pair: $($osPair.Line)"'))
+        $create | Should -Match "docker image inspect --format '\{\{\.OsVersion\}\}' \`$genericImageName"
+        $create | Should -Match "Name UBR"
+    }
+
+    It 'adds no hard container <= host guard (operator ruling): container-newer only warns' {
+        $create | Should -Match "(?s)if \(\`$osPair\.Relation -eq 'container-newer'\) \{\s*Write-Warning"
+        $create | Should -Not -Match "(?s)Relation -eq 'container-newer'\) \{\s*throw"
+    }
+
+    It 'records the pair in the metadata' {
+        $create | Should -Match 'hostOsVersionFull = \$osPair\.Host'
+        $create | Should -Match 'containerOsVersion = \$osPair\.Container'
+        $create | Should -Match 'osPairRelation = \$osPair\.Relation'
+    }
+
+    It 'exports Get-OsVersionPair from ImageHelpers' {
+        $module | Should -Match "'Get-OsVersionPair'"
     }
 }
 

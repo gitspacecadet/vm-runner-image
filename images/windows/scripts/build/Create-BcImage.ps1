@@ -73,12 +73,16 @@ Write-Host "[BC CACHE] Generic image determined: $genericImageName"
 # is a seconds-long no-op. The old generic loses its tag and is removed by the
 # 'Remove stale generic images' section below (O1), so the image does not grow.
 # If the pull fails, bake on the base's copy with a warning; with no copy, fail.
+# genericPullOk goes into the metadata, so the pin BOM shows a bake on the
+# base's copy (pull failed) apart from a bake on a fresh pull.
+$genericPullOk = $false
 Invoke-Section -Name 'Refresh generic BC image' -Action {
 	$existingImage = docker images --format "{{.Repository}}:{{.Tag}}" | Where-Object { $_ -eq $genericImageName }
 	Write-Host "[BC CACHE] Pulling current generic: $genericImageName (local copy present: $([bool]$existingImage))"
 	$pullTimer = [System.Diagnostics.Stopwatch]::StartNew()
 	docker pull $genericImageName
 	$pullExit = $LASTEXITCODE
+	$script:genericPullOk = ($pullExit -eq 0)
 	$pullTimer.Stop()
 	if ($pullExit -eq 0) {
 		Write-Host "[BC CACHE] Generic pull took $([int]$pullTimer.Elapsed.TotalSeconds) s"
@@ -221,6 +225,7 @@ Invoke-Section -Name 'Write metadata' -Action {
 		genericImage = $genericImageName
 		genericImageFloating = $floatingGenericImageName
 		genericPinned = ($genericImageName -ne $floatingGenericImageName)
+		genericPullOk = [bool]$genericPullOk
 		artifactUrl = $script:artifactUrl
 		country = $country
 		type = $type
@@ -242,6 +247,8 @@ Invoke-Section -Name 'Write metadata' -Action {
 # reference, so it is not "dangling" and docker image prune skips it). AL-Go's
 # Flush-ContainerHelperCache then deletes it on the first job of every fresh
 # VM: 186-214 s measured on image 1.20261130.1514. Remove it here instead.
+# Assumes the base holds the old generic under the floating tag only: if a base
+# ever adds a second tag to it, it is not <none>, is kept here and grows the image.
 Invoke-Section -Name 'Remove stale generic images' -Action {
 	$genericRepo = ($genericImageName -split ':')[0]
 	$stale = @(docker images $genericRepo --format '{{.ID}} {{.Tag}}' | Where-Object { ($_ -split ' ')[1] -eq '<none>' } | ForEach-Object { ($_ -split ' ')[0] } | Select-Object -Unique)

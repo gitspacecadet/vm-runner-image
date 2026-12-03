@@ -225,6 +225,77 @@ Describe "Create-BcImage always pulls the current generic (A', 2026-12-03)" {
     It 'exports Get-OsVersionPair from ImageHelpers' {
         $module | Should -Match "'Get-OsVersionPair'"
     }
+
+    # N1 (home review of PR #28): the pin BOM must show when a thin baked on the
+    # base layer's copy because the pull failed.
+    It 'initialises genericPullOk to false before the refresh section' {
+        $init    = $create.IndexOf('$genericPullOk = $false')
+        $section = $create.IndexOf("Invoke-Section -Name 'Refresh generic BC image'")
+        $init    | Should -BeGreaterThan 0
+        $init    | Should -BeLessThan $section
+    }
+
+    It 'sets genericPullOk from the pull exit code, at script scope' {
+        $refresh | Should -Match ([regex]::Escape('$script:genericPullOk = ($pullExit -eq 0)'))
+        $refresh.IndexOf('$script:genericPullOk') | Should -BeGreaterThan $refresh.IndexOf('$pullExit = $LASTEXITCODE')
+    }
+
+    It 'records genericPullOk in the metadata' {
+        $create | Should -Match 'genericPullOk = \[bool\]\$genericPullOk'
+    }
+
+    # Runs the real 'Refresh generic BC image' section in its own .ps1 file (so
+    # $script: means what it means at build time) with docker stubbed.
+    It 'genericPullOk is <Expected> when pull exit = <PullExit> and local copy = <HasCopy>' -ForEach @(
+        @{ PullExit = 0; HasCopy = $true;  Expected = $true }
+        @{ PullExit = 0; HasCopy = $false; Expected = $true }
+        @{ PullExit = 1; HasCopy = $true;  Expected = $false }
+    ) {
+        $section = [regex]::Match($create, "(?s)function Invoke-Section \{.*?\r?\n\}").Value
+        $refreshCall = [regex]::Match($create, "(?s)Invoke-Section -Name 'Refresh generic BC image' -Action \{.*?\r?\n\}").Value
+        $copyLiteral = if ($HasCopy) { '$true' } else { '$false' }
+        $stub = @"
+`$genericImageName = '$floating'
+function docker {
+    if (`$args[0] -eq 'images') { if ($copyLiteral) { return '$floating' } else { return @() } }
+    if (`$args[0] -eq 'pull') { `$global:LASTEXITCODE = $PullExit; return }
+}
+`$genericPullOk = `$false
+$section
+$refreshCall
+[bool]`$genericPullOk
+"@
+        $path = Join-Path $TestDrive "refresh-$PullExit-$HasCopy.ps1"
+        Set-Content -LiteralPath $path -Value $stub -Encoding ASCII
+        $out = & $path 3>$null 6>$null
+        $out | Select-Object -Last 1 | Should -Be $Expected
+    }
+
+    It 'still throws when the pull fails and there is no local copy' {
+        $section = [regex]::Match($create, "(?s)function Invoke-Section \{.*?\r?\n\}").Value
+        $refreshCall = [regex]::Match($create, "(?s)Invoke-Section -Name 'Refresh generic BC image' -Action \{.*?\r?\n\}").Value
+        $stub = @"
+`$genericImageName = '$floating'
+function docker {
+    if (`$args[0] -eq 'images') { return @() }
+    if (`$args[0] -eq 'pull') { `$global:LASTEXITCODE = 1; return }
+}
+`$genericPullOk = `$false
+$section
+$refreshCall
+"@
+        $path = Join-Path $TestDrive 'refresh-nocopy.ps1'
+        Set-Content -LiteralPath $path -Value $stub -Encoding ASCII
+        { & $path 6>$null } | Should -Throw '*Failed to pull generic BC image*'
+    }
+}
+
+Describe 'O1 stale-generic removal assumption (N2, home review of PR #28)' {
+    It 'documents that removal relies on the base holding the old generic under the floating tag only' {
+        $o1 = [regex]::Match($create, "(?s)# O1 \(2026-11-30\).*?Invoke-Section -Name 'Remove stale generic images'").Value
+        $o1 | Should -Not -BeNullOrEmpty
+        $o1 | Should -Match 'second tag'
+    }
 }
 
 Describe 'In-image checks of the pin' {

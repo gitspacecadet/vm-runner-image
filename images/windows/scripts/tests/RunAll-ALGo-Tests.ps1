@@ -6,20 +6,19 @@
 ##  Note:  Unlike the upstream RunAll-Tests.ps1 which uses Invoke-PesterTests "*",
 ##         we run a curated list of tests and generate testResults.xml directly.
 ##         This approach keeps Helpers.psm1 unchanged for easy upstream sync.
+##
+##  Selection (slim-build F3, 2026-12-03): -Tests / ALGO_TESTS takes a
+##         comma-separated subset of the list below; -OutputPath /
+##         ALGO_TESTS_OUTPUT sets the NUnit file. Both unset = every test into
+##         testResults.xml, as before (base and full builds). The thin build runs
+##         the non-docker tests while the smoke container starts (see
+##         Smoke-BcContainer.ps1) and the rest after it. A comma string, not an
+##         array: powershell.exe -File passes "a,b" as one string.
 ################################################################################
-
-# Import required modules
-# Pester must be imported BEFORE using [PesterConfiguration] type
-Import-Module Pester -ErrorAction Stop
-
-# Import ImageHelpers for Update-Environment function
-Import-Module ImageHelpers -ErrorAction Stop
-
-# Import TestsHelpers module to register custom Pester operators (ReturnZeroExitCode, etc.)
-# NOTE: In Packer build, Helpers.psm1 gets moved to:
-#       C:\Program Files\WindowsPowerShell\Modules\TestsHelpers\TestsHelpers.psm1
-#       This happens in Phase 3 of build.windows-2022-algo.pkr.hcl
-Import-Module TestsHelpers -ErrorAction Stop
+param(
+    [string] $Tests = $env:ALGO_TESTS,
+    [string] $OutputPath = $(if ($env:ALGO_TESTS_OUTPUT) { $env:ALGO_TESTS_OUTPUT } else { 'C:\image\tests\testResults.xml' })
+)
 
 # Tests to run for AL-Go minimal image
 # NOTE: DotnetSDK removed - .NET SDK download hangs on Akamai CDN
@@ -38,6 +37,32 @@ $algoTests = @(
     "VmssRunnerSetup",      # VMSS runner setup scripts pre-staging
     "WindowsFeatures"       # Windows features
 )
+
+# Validate the selection before any import, so a typo fails at once instead of
+# silently running fewer tests.
+if ($Tests) {
+    $selected = @($Tests -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($t in $selected) {
+        if ($algoTests -notcontains $t) {
+            Write-Host "Unknown AL-Go test: $t (known: $($algoTests -join ', '))"
+            exit 1
+        }
+    }
+    $algoTests = $selected
+}
+
+# Import required modules
+# Pester must be imported BEFORE using [PesterConfiguration] type
+Import-Module Pester -ErrorAction Stop
+
+# Import ImageHelpers for Update-Environment function
+Import-Module ImageHelpers -ErrorAction Stop
+
+# Import TestsHelpers module to register custom Pester operators (ReturnZeroExitCode, etc.)
+# NOTE: In Packer build, Helpers.psm1 gets moved to:
+#       C:\Program Files\WindowsPowerShell\Modules\TestsHelpers\TestsHelpers.psm1
+#       This happens in Phase 3 of build.windows-2022-algo.pkr.hcl
+Import-Module TestsHelpers -ErrorAction Stop
 
 # Build the list of test file paths
 $testPaths = $algoTests | ForEach-Object { "C:\image\tests\$_.Tests.ps1" }
@@ -63,7 +88,7 @@ $configuration = [PesterConfiguration] @{
     }
     TestResult = @{
         Enabled = $true
-        OutputPath = "C:\image\tests\testResults.xml"
+        OutputPath = $OutputPath
         OutputFormat = "NUnitXml"
     }
 }
@@ -80,8 +105,8 @@ $ErrorActionPreference = $backupErrorActionPreference
 Write-Host "AL-Go tests completed" -ForegroundColor Green
 
 # Verify testResults.xml was generated
-if (-not (Test-Path "C:\image\tests\testResults.xml")) {
-    Write-Error "An error occurred: C:\image\tests\testResults.xml not found"
+if (-not (Test-Path $OutputPath)) {
+    Write-Error "An error occurred: $OutputPath not found"
     exit 1
 }
 
@@ -91,4 +116,4 @@ if (-not ($results -and ($results.FailedCount -eq 0) -and ($results.PassedCount 
     exit 1
 }
 
-Write-Host "All $($results.PassedCount) tests passed. Results saved to C:\image\tests\testResults.xml" -ForegroundColor Green
+Write-Host "All $($results.PassedCount) tests passed. Results saved to $OutputPath" -ForegroundColor Green

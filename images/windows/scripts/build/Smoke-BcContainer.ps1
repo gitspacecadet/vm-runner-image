@@ -23,8 +23,50 @@
 set-strictmode -version latest
 $ErrorActionPreference = 'Stop'
 
+# Slim-build F3 (2026-12-03): the image tests that do not touch docker run while
+# the smoke container starts (smoke ~4.0 min, tests ~2.5 min on run 46855662340).
+# BC_SMOKE_PARALLEL_TESTS = comma list for RunAll-ALGo-Tests.ps1 -Tests;
+# BC_SMOKE_TESTS_OUTPUT = its NUnit file. Unset = no parallel tests (as before).
+# A child process of this provisioner, not a scheduled task: WinRM ends child
+# processes with the provisioner's shell, so it must finish inside this script,
+# and it runs as the same user as the serial tests.
+function Start-ParallelTests {
+	$names = $env:BC_SMOKE_PARALLEL_TESTS
+	if (-not $names) { return $null }
+	$runAll = 'C:\image\tests\RunAll-ALGo-Tests.ps1'
+	$output = if ($env:BC_SMOKE_TESTS_OUTPUT) { $env:BC_SMOKE_TESTS_OUTPUT } else { 'C:\image\tests\testResults-parallel.xml' }
+	$log = 'C:\image\tests\parallel-tests.out.log'
+	$err = 'C:\image\tests\parallel-tests.err.log'
+	Write-Host "[BC SMOKE] Starting image tests in parallel: $names"
+	$argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$runAll`"", '-Tests', "`"$names`"", '-OutputPath', "`"$output`"")
+	$p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru
+	# PS 5.1: read Handle now, or ExitCode stays empty after the process exits.
+	$null = $p.Handle
+	return [pscustomobject]@{ Process = $p; Log = $log; Err = $err; Names = $names; Start = (Get-Date) }
+}
+
+function Complete-ParallelTests {
+	param($Run, [int] $TimeoutMinutes = 20)
+	if (-not $Run) { return }
+	$timedOut = -not $Run.Process.WaitForExit($TimeoutMinutes * 60 * 1000)
+	if ($timedOut) { try { $Run.Process.Kill() } catch { Write-Warning "[BC SMOKE] Could not stop the test process: $_" } }
+	foreach ($f in @($Run.Log, $Run.Err)) {
+		if (Test-Path -LiteralPath $f) {
+			Get-Content -LiteralPath $f | ForEach-Object { Write-Host "[TESTS] $_" }
+			Remove-Item -LiteralPath $f -Force
+		}
+	}
+	$secs = [Math]::Round(((Get-Date) - $Run.Start).TotalSeconds, 1)
+	if ($timedOut) { throw "[BC SMOKE] Parallel image tests failed: still running after $TimeoutMinutes min ($($Run.Names))" }
+	$code = $Run.Process.ExitCode
+	Write-Host "[BC SMOKE] Parallel image tests finished in ${secs}s with exit code $code"
+	if ($code -ne 0) { throw "[BC SMOKE] Parallel image tests failed (exit $code): $($Run.Names)" }
+}
+
 if ($env:BC_CACHE_SKIP -and $env:BC_CACHE_SKIP.ToString().ToLower() -in @('1','true','yes','y')) {
 	Write-Host "[BC SMOKE] Skipping Business Central smoke-test because BC_CACHE_SKIP=$($env:BC_CACHE_SKIP)"
+	# No smoke to overlap with: still run the requested tests, one after the other.
+	Complete-ParallelTests -Run (Start-ParallelTests)
 	return
 }
 
@@ -67,6 +109,8 @@ function New-SmokePassword {
 	return ConvertTo-SecureString -String ($core + 'Aa1!') -AsPlainText -Force
 }
 $smokeCredential = New-Object System.Management.Automation.PSCredential('admin', (New-SmokePassword))
+
+$parallelRun = Start-ParallelTests
 
 try {
 	Write-Host "[BC SMOKE] Creating container '$containerName' from $imageName"
@@ -209,5 +253,8 @@ finally {
 		}
 	}
 }
+
+# Only reached when the smoke passed; a failed smoke already fails the build.
+Complete-ParallelTests -Run $parallelRun
 
 Write-Host "[BC SMOKE] Completed Business Central container smoke-test" -ForegroundColor Green

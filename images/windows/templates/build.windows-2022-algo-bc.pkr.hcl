@@ -54,8 +54,11 @@ build {
     ]
   }
 
+  # Slim-build F2a (2026-12-03): 15 s instead of 1 min. The pause (58bea35e)
+  # guards a winrmcp failure seen 15 s after WinRM came up; here Phases 1 and 1b
+  # already add ~13 s, so the upload starts ~28 s in, and max_retries stays.
   provisioner "file" {
-    pause_before = "1m0s"
+    pause_before = "15s"
     max_retries  = 3
     generated    = true
     source       = local.algo_payload_archive
@@ -162,11 +165,27 @@ build {
     ]
   }
 
-  # Phase 10.5: BC Container smoke-test
+  # Phase 10.2: Cleanup (WinSxS, temp folders) before the smoke, so the
+  # parallel tests below run on the cleaned image, as they did after it before.
+  provisioner "powershell" {
+    environment_vars = ["IMAGE_FOLDER=${var.image_folder}", "TEMP_DIR=${var.temp_dir}", "INSTALL_USER=${var.install_user}"]
+    scripts = [
+      "${path.root}/../scripts/build/Invoke-Cleanup.ps1"
+    ]
+  }
+
+  # Phase 10.5: BC Container smoke-test. Slim-build F3 (2026-12-03): the image
+  # tests that do not touch docker run in a child process while the container
+  # starts; BcCache and Docker-ALGo run in Phase 12, after the smoke.
   provisioner "powershell" {
     environment_vars = [
       "BC_CACHE_DIR=C:\\bcartifacts.cache",
-      "BC_CACHE_SKIP=${var.bc_cache_skip}"
+      "BC_CACHE_SKIP=${var.bc_cache_skip}",
+      "IMAGE_FOLDER=${var.image_folder}",
+      "TEMP_DIR=${var.temp_dir}",
+      "INSTALL_USER=${var.install_user}",
+      "BC_SMOKE_PARALLEL_TESTS=ActionArchiveCache,CLI.Tools-ALGo,Git,GitHubRunner,Node,PowerShellModules,Shell,Toolset,VmssRunnerSetup,WindowsFeatures",
+      "BC_SMOKE_TESTS_OUTPUT=${var.image_folder}\\tests\\testResults-parallel.xml"
     ]
     scripts = [
       "${path.root}/../scripts/build/Smoke-BcContainer.ps1"
@@ -176,17 +195,19 @@ build {
   # Phase 11 (thin): none. Windows Update lives in the base layer; the base is
   # rebuilt monthly after Patch Tuesday (owner ruling 2026-11-25).
 
-  # Phase 12: Cleanup and the full ALGo test set (base tools + BcCache).
+  # Phase 12: the docker-dependent tests, after the smoke container is up.
   provisioner "powershell" {
-    environment_vars = ["IMAGE_FOLDER=${var.image_folder}", "TEMP_DIR=${var.temp_dir}", "INSTALL_USER=${var.install_user}", "BC_CACHE_SKIP=${var.bc_cache_skip}"]
+    environment_vars = ["IMAGE_FOLDER=${var.image_folder}", "TEMP_DIR=${var.temp_dir}", "INSTALL_USER=${var.install_user}", "BC_CACHE_SKIP=${var.bc_cache_skip}", "ALGO_TESTS=BcCache,Docker-ALGo"]
     scripts = [
-      "${path.root}/../scripts/build/Invoke-Cleanup.ps1",
       "${path.root}/../scripts/tests/RunAll-ALGo-Tests.ps1"
     ]
   }
 
   provisioner "powershell" {
-    inline = ["if (-not (Test-Path ${var.image_folder}\\tests\\testResults.xml)) { throw '${var.image_folder}\\tests\\testResults.xml not found' }"]
+    inline = [
+      "if (-not (Test-Path ${var.image_folder}\\tests\\testResults.xml)) { throw '${var.image_folder}\\tests\\testResults.xml not found' }",
+      "if (-not (Test-Path ${var.image_folder}\\tests\\testResults-parallel.xml)) { throw '${var.image_folder}\\tests\\testResults-parallel.xml not found' }"
+    ]
   }
 
   # Phase 13: software report

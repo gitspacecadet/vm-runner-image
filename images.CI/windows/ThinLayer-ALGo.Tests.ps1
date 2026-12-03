@@ -79,9 +79,9 @@ Describe 'L13 thin build' {
         $thin | Should -Match "if \('\$\{var\.source_gallery_image_version\}' -eq ''\) \{ throw"
     }
 
-    It 'runs the per-BC part in order: image data, bake, smoke, cleanup, tests, sysprep' {
+    It 'runs the per-BC part in order: image data, bake, cleanup, smoke (+ parallel tests), docker tests, sysprep' {
         $order = @(Get-ScriptOrder $thin)
-        $want = 'Configure-ImageDataFile.ps1', 'Create-BcImage.ps1', 'Smoke-BcContainer.ps1', 'Invoke-Cleanup.ps1', 'RunAll-ALGo-Tests.ps1', 'Configure-System.ps1', 'Post-Build-Validation.ps1'
+        $want = 'Configure-ImageDataFile.ps1', 'Create-BcImage.ps1', 'Invoke-Cleanup.ps1', 'Smoke-BcContainer.ps1', 'RunAll-ALGo-Tests.ps1', 'Configure-System.ps1', 'Post-Build-Validation.ps1'
         $idx = $want | ForEach-Object { [array]::IndexOf($order, $_) }
         $idx | Should -Not -Contain -1
         ($idx | Sort-Object) -join ',' | Should -Be ($idx -join ',')

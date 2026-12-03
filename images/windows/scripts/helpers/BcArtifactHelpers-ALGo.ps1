@@ -5,7 +5,8 @@
 ##         such as the BC-freshness watcher can name the exact artifact to bake
 ##         instead of the build resolving "Latest" itself.
 ##         Also pins the generic BC image to its immutable <osversion>-<tag>
-##         name (Get-PinnedGenericImageName, Set-BcContainerHelperConfigValue).
+##         name (Get-PinnedGenericImageName, Set-BcContainerHelperConfigValue)
+##         and reports the host/container OS revision pair (Get-OsVersionPair).
 ################################################################################
 
 function Resolve-BcArtifactUrlInput {
@@ -89,6 +90,52 @@ function Get-PinnedGenericImageName {
     # Strip only a trailing :tag; a registry port (host:5000/repo) has a '/' after it.
     $repository = $ImageName -replace ':[^:/]+$', ''
     return "${repository}:$($values['osversion'])-$($values['tag'])"
+}
+
+function Get-OsVersionPair {
+    <#
+    .SYNOPSIS
+        Compares the host OS version with the generic BC image's OS version and
+        returns the pair plus a one-line marker for the build log and pin BOM.
+    .DESCRIPTION
+        A' (2026-12-03): the thin build always pulls the current generic, so the
+        container revision can be newer than the host (for example a Dec generic
+        on a Nov host). Microsoft supports mismatched revisions for Windows
+        Server 1809 and later (learn.microsoft.com, Windows container version
+        compatibility); the smoke container under process isolation is the gate.
+        This only makes the pair visible. Relation is one of: same,
+        container-newer, container-older, build-mismatch (major.minor.build
+        differ, which process isolation refuses), unknown (a version is not
+        4-part numeric).
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()][AllowEmptyString()][string] $HostVersion,
+        [AllowNull()][AllowEmptyString()][string] $ContainerVersion
+    )
+
+    $relation = 'unknown'
+    if ($HostVersion -match '^\d+\.\d+\.\d+\.\d+$' -and $ContainerVersion -match '^\d+\.\d+\.\d+\.\d+$') {
+        $h = [version]$HostVersion
+        $c = [version]$ContainerVersion
+        if ($h.Major -ne $c.Major -or $h.Minor -ne $c.Minor -or $h.Build -ne $c.Build) {
+            $relation = 'build-mismatch'
+        } elseif ($c.Revision -gt $h.Revision) {
+            $relation = 'container-newer'
+        } elseif ($c.Revision -lt $h.Revision) {
+            $relation = 'container-older'
+        } else {
+            $relation = 'same'
+        }
+    }
+    $hostText = if ($HostVersion) { $HostVersion } else { 'unknown' }
+    $containerText = if ($ContainerVersion) { $ContainerVersion } else { 'unknown' }
+    return [pscustomobject]@{
+        Host      = $hostText
+        Container = $containerText
+        Relation  = $relation
+        Line      = "host=$hostText container=$containerText ($relation)"
+    }
 }
 
 function Set-BcContainerHelperConfigValue {

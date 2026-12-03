@@ -19,8 +19,10 @@
 ##   - Writes a metadata file to C:\bcartifacts.cache\bc-cache-metadata.json
 ##
 ##  What it does:
-##   1. Pulls the generic BC Docker image and pins it to its immutable
-##      <osversion>-<tag> name (also written to the BcContainerHelper config)
+##   1. Pulls the current generic BC Docker image (always, so a thin build
+##      picks up a newer generic than its base holds) and pins it to its
+##      immutable <osversion>-<tag> name (also written to the BcContainerHelper
+##      config); logs the host/container OS revision pair
 ##   2. Downloads BC artifacts and platform files to cache
 ##   3. Pre-builds a multitenant Docker image from the artifacts
 ##   4. Saves metadata for verification
@@ -63,15 +65,27 @@ Write-Host "[BC CACHE] Host OS Version: $hostOsVersion"
 $genericImageName = Get-BestGenericImageName -hostOsVersion $hostOsVersion
 Write-Host "[BC CACHE] Generic image determined: $genericImageName"
 
-# Verify the generic BC image is already present (pulled via toolset docker.images)
-Invoke-Section -Name 'Verify generic BC image' -Action {
+# A' (operator 2026-12-03): always pull the floating generic. The base layer
+# pulls it once a month (toolset docker.images), so skipping the pull when it is
+# present made every thin build re-bake the base's generic: the pool ran the
+# Oct 26 OOB generic (5773-1.0.2.138) while MCR had the Nov 10 security one
+# (5870-1.0.2.140). When the base already holds the current generic, this pull
+# is a seconds-long no-op. The old generic loses its tag and is removed by the
+# 'Remove stale generic images' section below (O1), so the image does not grow.
+# If the pull fails, bake on the base's copy with a warning; with no copy, fail.
+Invoke-Section -Name 'Refresh generic BC image' -Action {
 	$existingImage = docker images --format "{{.Repository}}:{{.Tag}}" | Where-Object { $_ -eq $genericImageName }
-	if ($existingImage) {
-		Write-Host "[BC CACHE] Generic image already present: $genericImageName (pulled via toolset)"
+	Write-Host "[BC CACHE] Pulling current generic: $genericImageName (local copy present: $([bool]$existingImage))"
+	$pullTimer = [System.Diagnostics.Stopwatch]::StartNew()
+	docker pull $genericImageName
+	$pullExit = $LASTEXITCODE
+	$pullTimer.Stop()
+	if ($pullExit -eq 0) {
+		Write-Host "[BC CACHE] Generic pull took $([int]$pullTimer.Elapsed.TotalSeconds) s"
+	} elseif ($existingImage) {
+		Write-Warning "[BC CACHE] docker pull $genericImageName failed (exit $pullExit); baking on the base layer's copy"
 	} else {
-		Write-Host "[BC CACHE] Generic image not found, pulling: $genericImageName"
-		docker pull $genericImageName
-		if ($LASTEXITCODE -ne 0) { throw "Failed to pull generic BC image $genericImageName (exit $LASTEXITCODE)" }
+		throw "Failed to pull generic BC image $genericImageName (exit $pullExit)"
 	}
 }
 
@@ -108,6 +122,19 @@ Invoke-Section -Name 'Pin generic BC image' -Action {
 	$script:genericImageName = $pinned
 }
 Write-Host "[BC CACHE] Generic image for the bake: $genericImageName"
+
+# Host/container OS revision pair (operator 2026-12-03: no "container <= host"
+# guard; make the pair visible in the log and the pin BOM instead). Process
+# isolation needs only the same build (20348); the smoke container is the gate.
+$hostUbr = $null
+try { $hostUbr = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name UBR -ErrorAction Stop).UBR } catch { Write-Warning "[BC CACHE] Host UBR not readable: $($_.Exception.Message)" }
+$hostOsFull = if ($null -ne $hostUbr) { "$hostOsVersion.$hostUbr" } else { "$hostOsVersion" }
+$containerOsVersion = "$(docker image inspect --format '{{.OsVersion}}' $genericImageName)".Trim()
+$osPair = Get-OsVersionPair -HostVersion $hostOsFull -ContainerVersion $containerOsVersion
+Write-Host "[BC CACHE] OS pair: $($osPair.Line)"
+if ($osPair.Relation -eq 'container-newer') {
+	Write-Warning "[BC CACHE] Generic $containerOsVersion is newer than the host $hostOsFull; supported for Server 1809+, the smoke container under process isolation decides"
+}
 
 $country = if ($env:BC_COUNTRY) { $env:BC_COUNTRY } else { 'us' }
 $type    = if ($env:BC_TYPE) { $env:BC_TYPE } else { 'Sandbox' }
@@ -188,6 +215,9 @@ Invoke-Section -Name 'Write metadata' -Action {
 	$metadata = [ordered]@{
 		timestampUtc = (Get-Date).ToUniversalTime().ToString('o')
 		hostOsVersion = $hostOsVersion
+		hostOsVersionFull = $osPair.Host
+		containerOsVersion = $osPair.Container
+		osPairRelation = $osPair.Relation
 		genericImage = $genericImageName
 		genericImageFloating = $floatingGenericImageName
 		genericPinned = ($genericImageName -ne $floatingGenericImageName)

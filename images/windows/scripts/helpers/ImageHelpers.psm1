@@ -13,6 +13,7 @@ Export-ModuleMember -Function @(
 Export-ModuleMember -Function @(
     'Resolve-BcArtifactUrlInput'
     'Get-PinnedGenericImageName'
+    'Get-OsVersionPair'
     'Set-BcContainerHelperConfigValue'
 )
 

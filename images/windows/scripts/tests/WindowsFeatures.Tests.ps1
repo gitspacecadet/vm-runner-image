@@ -10,11 +10,13 @@ Describe "WindowsFeatures" {
         }
     }
 
-    it "Check WSL is on path" {
+    # ALGo fork (slim-build B1, 2026-12-03): toolset-2022-algo.json drops WSL and
+    # Wireless-Networking, so these two checks run only when the toolset installs them.
+    it "Check WSL is on path" -Skip:(@($windowsFeatures.name) -notcontains 'Microsoft-Windows-Subsystem-Linux') {
         (Get-Command -Name 'wsl') | Should -BeTrue
     }
 
-    it "Check WLAN service is stopped" {
+    it "Check WLAN service is stopped" -Skip:(@($windowsFeatures.name) -notcontains 'Wireless-Networking') {
         (Get-Service -Name wlansvc).Status | Should -Be "Stopped"
     }
 }

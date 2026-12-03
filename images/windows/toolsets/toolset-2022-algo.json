@@ -12,11 +12,9 @@
         }
     ],
     "powershellModules": [
-        { "name": "DockerMsftProvider" },
         { "name": "MarkdownPS" },
         { "name": "Pester", "versions": ["5.7.1"] },
         { "name": "PowerShellGet", "versions": ["2.2.5"] },
-        { "name": "PSScriptAnalyzer" },
         { "name": "PSWindowsUpdate" }
     ],
     "azureModules": [
@@ -30,11 +28,8 @@
     ],
     "windowsFeatures": [
         { "name": "Containers" },
-        { "name": "Microsoft-Windows-Subsystem-Linux", "optionalFeature": true },
-        { "name": "VirtualMachinePlatform", "optionalFeature": true },
         { "name": "Hyper-V", "includeAllSubFeatures": true },
-        { "name": "Hyper-V-PowerShell" },
-        { "name": "Wireless-Networking" }
+        { "name": "Hyper-V-PowerShell" }
     ],
     "docker": {
         "images": [
@@ -49,7 +44,6 @@
             { "name": "7zip.install" },
             { "name": "jq" },
             { "name": "NuGet.CommandLine" },
-            { "name": "dotnet" },
             { "name": "vcredist140" }
         ]
     },

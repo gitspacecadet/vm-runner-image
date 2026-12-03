@@ -32,11 +32,9 @@ function Get-ALGoPowerShellModules {
 
     # Get module names from our AL-Go toolset (not the full toolset)
     $algoModules = @(
-        "DockerMsftProvider",
         "MarkdownPS",
         "Pester",
         "PowerShellGet",
-        "PSScriptAnalyzer",
         "PSWindowsUpdate"
     )
 

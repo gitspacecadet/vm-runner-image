@@ -245,13 +245,22 @@ try {
     }
 
     # --- Install-GitHubRunner.ps1 ----------------------------------------------
-    Invoke-Check "Install-GitHubRunner" "actions/runner latest" {
+    # Pinned (toolset githubRunner.version): test the pinned URL and WARN when
+    # latest has moved past it, so the pin gets reviewed (actions/runner#4929).
+    $runnerPin = [string] $toolset.githubRunner.version
+    Invoke-Check "Install-GitHubRunner" "actions/runner $(if ($runnerPin) { $runnerPin } else { 'latest' })" {
         $latestRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/actions/runner/releases/latest' `
             -Headers @{ 'User-Agent' = 'packer-image-builder'; 'Accept' = 'application/vnd.github+json' } -UseBasicParsing
-        $runnerVersion = $latestRelease.tag_name.TrimStart('v')
-        if ([string]::IsNullOrWhiteSpace($runnerVersion)) { throw "Failed to resolve runner version" }
+        $latestVersion = $latestRelease.tag_name.TrimStart('v')
+        if ([string]::IsNullOrWhiteSpace($latestVersion)) { throw "Failed to resolve runner version" }
+        $pinned = $runnerPin -and $runnerPin -ne 'latest'
+        $runnerVersion = if ($pinned) { $runnerPin } else { $latestVersion }
         $url = "https://github.com/actions/runner/releases/download/v$runnerVersion/actions-runner-win-x64-$runnerVersion.zip"
-        "v$runnerVersion $(Test-Url $url)"
+        $detail = "v$runnerVersion $(Test-Url $url)"
+        if ($pinned -and $runnerVersion -ne $latestVersion) {
+            return "WARN: pinned v$runnerVersion, latest is v$latestVersion (review the pin); $detail"
+        }
+        $detail
     }
 } finally {
     Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue

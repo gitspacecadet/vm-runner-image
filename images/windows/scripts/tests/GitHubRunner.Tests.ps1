@@ -45,6 +45,15 @@ Describe "GitHub Actions Runner ZIP" {
         $metadata.Version | Should -Be $runnerVersion
     }
 
+    It "Baked runner version matches the toolset pin" {
+        $pinnedVersion = [string] (Get-ToolsetContent).githubRunner.version
+        if (-not $pinnedVersion -or $pinnedVersion -eq 'latest') {
+            Set-ItResult -Skipped -Because "toolset githubRunner.version is not pinned"
+            return
+        }
+        $runnerVersion | Should -Be $pinnedVersion
+    }
+
     It "runner-metadata.json indicates runtime extraction" {
         $metadataPath = Join-Path $runnerPath "runner-metadata.json"
         $metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json

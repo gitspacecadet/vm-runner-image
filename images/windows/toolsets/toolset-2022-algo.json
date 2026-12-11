@@ -69,5 +69,8 @@
     },
     "pwsh": {
         "version": "7.6"
+    },
+    "githubRunner": {
+        "version": "2.338.2"
     }
 }

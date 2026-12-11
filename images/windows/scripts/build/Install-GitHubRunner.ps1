@@ -14,25 +14,38 @@
 
 Write-Host "Downloading GitHub Actions Runner ZIP for VMSS..."
 
-# Resolve latest runner release from the GitHub API at build time.
-# Mirrors GitHub's documented self-hosted setup flow; recorded in
-# runner-metadata.json below for downstream traceability.
-Write-Host "Resolving latest actions/runner release..."
-$apiHeaders = @{
-    'User-Agent' = 'packer-image-builder'
-    'Accept'     = 'application/vnd.github+json'
-}
-if ($env:GITHUB_TOKEN) {
-    $apiHeaders['Authorization'] = "Bearer $env:GITHUB_TOKEN"
-}
-$latestRelease = Invoke-RestMethod `
-    -Uri 'https://api.github.com/repos/actions/runner/releases/latest' `
-    -Headers $apiHeaders `
-    -UseBasicParsing `
-    -ErrorAction Stop
-$runnerVersion = $latestRelease.tag_name.TrimStart('v')
-if ([string]::IsNullOrWhiteSpace($runnerVersion)) {
-    throw "Failed to resolve runner version from GitHub API response."
+# Runner version: toolset githubRunner.version pins it (2026-12-11). A recipe
+# SHA does not pin build-time downloads: resolving releases/latest baked
+# 2.339.0, whose config.cmd --runasservice throws PlatformNotSupportedException
+# (actions/runner#4929), so no runner came online. Empty or 'latest' keeps the
+# old behaviour: resolve the latest release from the GitHub API.
+$pinnedVersion = [string] (Get-ToolsetContent).githubRunner.version
+$isPinned = $false
+if ($pinnedVersion -and $pinnedVersion -ne 'latest') {
+    if ($pinnedVersion -notmatch '^\d+\.\d+\.\d+$') {
+        throw "toolset githubRunner.version '$pinnedVersion' is not an x.y.z version."
+    }
+    $runnerVersion = $pinnedVersion
+    $isPinned = $true
+    Write-Host "Using pinned actions/runner version from toolset: $runnerVersion"
+} else {
+    Write-Host "No runner version pinned in toolset; resolving latest actions/runner release..."
+    $apiHeaders = @{
+        'User-Agent' = 'packer-image-builder'
+        'Accept'     = 'application/vnd.github+json'
+    }
+    if ($env:GITHUB_TOKEN) {
+        $apiHeaders['Authorization'] = "Bearer $env:GITHUB_TOKEN"
+    }
+    $latestRelease = Invoke-RestMethod `
+        -Uri 'https://api.github.com/repos/actions/runner/releases/latest' `
+        -Headers $apiHeaders `
+        -UseBasicParsing `
+        -ErrorAction Stop
+    $runnerVersion = $latestRelease.tag_name.TrimStart('v')
+    if ([string]::IsNullOrWhiteSpace($runnerVersion)) {
+        throw "Failed to resolve runner version from GitHub API response."
+    }
 }
 
 $runnerInstallDir = "C:\ProgramData\runner"
@@ -78,6 +91,7 @@ if (Test-Path $zipDestination) {
 # Write metadata file for diagnostics
 $metadata = @{
     Version = $runnerVersion
+    Pinned = $isPinned
     DownloadDate = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
     ZipPath = $zipDestination
     DownloadUrl = $downloadUrl
